@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MC Bot Control</title>
+  <script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --bg-primary: #0a0e1a;
+      --bg-secondary: #111827;
+      --bg-card: rgba(17, 24, 39, 0.8);
+      --cyan: #00eaff;
+      --blue: #007bff;
+      --blue-dark: #0056b3;
+      --green: #00e676;
+      --red: #ff1744;
+      --yellow: #ffea00;
+      --text: #e0e6f0;
+      --text-dim: #8892a8;
+      --border: rgba(0, 234, 255, 0.15);
+      --shadow-cyan: 0 0 20px rgba(0, 234, 255, 0.15);
+    }
+    body {
+      font-family: 'Inter', sans-serif;
+      background: linear-gradient(135deg, #0a0e1a 0%, #111827 50%, #0d1b2a 100%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 20px;
+    }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg-secondary); }
+    ::-webkit-scrollbar-thumb { background: var(--cyan); border-radius: 3px; }
+
+    .glass {
+      background: var(--bg-card);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--shadow-cyan);
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 20px 30px;
+      margin-bottom: 24px;
+    }
+    .header-title { display: flex; align-items: center; gap: 14px; }
+    .header-title h1 {
+      font-size: 24px; font-weight: 700;
+      background: linear-gradient(135deg, var(--cyan), var(--blue));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .header-title .icon {
+      width: 36px; height: 36px;
+      background: linear-gradient(135deg, var(--cyan), var(--blue));
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 20px;
+    }
+    .status-badge {
+      display: flex; align-items: center; gap: 8px;
+      padding: 8px 16px; border-radius: 20px;
+      font-size: 13px; font-weight: 600;
+    }
+    .status-badge.online { background: rgba(0,230,118,0.15); color: var(--green); border: 1px solid rgba(0,230,118,0.3); }
+    .status-badge.offline { background: rgba(255,23,68,0.15); color: var(--red); border: 1px solid rgba(255,23,68,0.3); }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .online .status-dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .offline .status-dot { background: var(--red); box-shadow: 0 0 8px var(--red); }
+
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px; margin-bottom: 24px;
+    }
+    .stat-card { padding: 16px 20px; text-align: center; }
+    .stat-card .value { font-size: 28px; font-weight: 700; color: var(--cyan); }
+    .stat-card .label { font-size: 12px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 1px; margin-top: 4px; }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      gap: 20px; margin-bottom: 20px;
+    }
+    @media (max-width: 900px) { .main-grid { grid-template-columns: 1fr; } }
+
+    .bot-list-panel { padding: 20px; max-height: 450px; overflow-y: auto; }
+    .bot-list-panel h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--text-dim); margin-bottom: 12px; }
+
+    .bot-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 14px; margin-bottom: 8px; border-radius: 10px;
+      background: rgba(0,234,255,0.03);
+      border: 1px solid rgba(0,234,255,0.08);
+      cursor: pointer; transition: all 0.2s;
+    }
+    .bot-item:hover { border-color: var(--cyan); background: rgba(0,234,255,0.08); }
+    .bot-item.active { border-color: var(--cyan); box-shadow: 0 0 12px rgba(0,234,255,0.2); }
+    .bot-item .info { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+    .bot-item .name { font-weight: 600; font-size: 14px; }
+    .bot-item .meta { font-size: 11px; color: var(--text-dim); }
+    .bot-item .actions { display: flex; gap: 4px; }
+    .bot-item .actions button {
+      width: 28px; height: 28px; border: none; border-radius: 6px;
+      cursor: pointer; font-size: 13px; display: flex;
+      align-items: center; justify-content: center;
+      transition: all 0.2s;
+    }
+    .bot-item .actions .btn-pause { background: rgba(255,234,0,0.15); color: var(--yellow); }
+    .bot-item .actions .btn-pause:hover { background: rgba(255,234,0,0.3); }
+    .bot-item .actions .btn-delete { background: rgba(255,23,68,0.15); color: var(--red); }
+    .bot-item .actions .btn-delete:hover { background: rgba(255,23,68,0.3); }
+
+    .control-panel { padding: 20px; }
+    .control-panel h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--text-dim); margin-bottom: 12px; }
+    .btn-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 16px; }
+    .btn {
+      padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px;
+      background: rgba(0,234,255,0.05); color: var(--text);
+      font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.2s;
+      text-align: center; font-family: inherit;
+    }
+    .btn:hover { background: rgba(0,234,255,0.15); border-color: var(--cyan); box-shadow: 0 0 16px rgba(0,234,255,0.15); transform: translateY(-1px); }
+    .btn:active { transform: translateY(0); }
+    .btn.danger { border-color: rgba(255,23,68,0.3); color: var(--red); }
+    .btn.danger:hover { background: rgba(255,23,68,0.15); box-shadow: 0 0 16px rgba(255,23,68,0.15); }
+    .btn.success { border-color: rgba(0,230,118,0.3); color: var(--green); }
+    .btn.success:hover { background: rgba(0,230,118,0.15); box-shadow: 0 0 16px rgba(0,230,118,0.15); }
+    .btn.warning { border-color: rgba(255,234,0,0.3); color: var(--yellow); }
+    .btn.primary { border-color: rgba(0,123,255,0.3); color: var(--blue); }
+    .btn.primary:hover { background: rgba(0,123,255,0.15); }
+
+    .input-group { display: flex; gap: 8px; margin-bottom: 12px; }
+    .input-group input {
+      flex: 1; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px;
+      background: rgba(0,0,0,0.3); color: var(--text); font-size: 13px;
+      outline: none; transition: border-color 0.2s; font-family: inherit;
+    }
+    .input-group input:focus { border-color: var(--cyan); }
+    .input-group input::placeholder { color: var(--text-dim); }
+
+    .bottom-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    @media (max-width: 700px) { .bottom-grid { grid-template-columns: 1fr; } }
+
+    .console-panel { padding: 16px; max-height: 300px; overflow-y: auto; }
+    .console-panel h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--text-dim); margin-bottom: 12px; }
+    .console-log { font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 1.6; }
+    .console-log .entry { padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.03); }
+    .console-log .time { color: var(--text-dim); margin-right: 8px; }
+    .console-log .sent { color: var(--cyan); }
+    .console-log .received { color: var(--green); }
+    .console-log .system { color: var(--yellow); }
+    .console-log .error { color: var(--red); }
+
+    .terminal-panel { padding: 16px; }
+    .terminal-panel h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--text-dim); margin-bottom: 12px; }
+    .terminal-input { display: flex; gap: 8px; }
+    .terminal-input input {
+      flex: 1; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px;
+      background: rgba(0,0,0,0.3); color: var(--text); font-size: 13px;
+      font-family: 'JetBrains Mono', monospace; outline: none;
+    }
+    .terminal-input input:focus { border-color: var(--cyan); }
+
+    .bot-detail-panel { padding: 20px; margin-bottom: 20px; display: none; }
+    .bot-detail-panel.visible { display: block; }
+    .detail-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 12px; }
+    .detail-item { text-align: center; padding: 12px; border-radius: 10px; background: rgba(0,234,255,0.03); border: 1px solid rgba(0,234,255,0.08); }
+    .detail-item .val { font-size: 20px; font-weight: 700; color: var(--cyan); }
+    .detail-item .lbl { font-size: 11px; color: var(--text-dim); margin-top: 4px; }
+
+    /* Modal */
+    .modal-overlay {
+      display: none; position: fixed; inset: 0; z-index: 1000;
+      background: rgba(0,0,0,0.7); backdrop-filter: blur(4px);
+      align-items: center; justify-content: center;
+    }
+    .modal-overlay.active { display: flex; }
+    .modal {
+      width: 90%; max-width: 480px; padding: 30px;
+      background: var(--bg-secondary); border: 1px solid var(--border);
+      border-radius: 20px; box-shadow: 0 0 40px rgba(0,234,255,0.15);
+    }
+    .modal h2 { font-size: 20px; margin-bottom: 20px; color: var(--cyan); }
+    .modal .field { margin-bottom: 14px; }
+    .modal .field label { display: block; font-size: 12px; color: var(--text-dim); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .modal .field input, .modal .field select {
+      width: 100%; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px;
+      background: rgba(0,0,0,0.3); color: var(--text); font-size: 14px; outline: none;
+      font-family: inherit; transition: border-color 0.2s;
+    }
+    .modal .field input:focus, .modal .field select:focus { border-color: var(--cyan); }
+    .modal .field select option { background: #111827; }
+    .modal .modal-actions { display: flex; gap: 10px; margin-top: 20px; justify-content: flex-end; }
+    .modal .modal-actions .btn { padding: 10px 24px; }
+    .btn-create-bot {
+      width: 100%; padding: 12px; margin-bottom: 12px;
+      border: 1px solid var(--green); border-radius: 10px;
+      background: rgba(0,230,118,0.1); color: var(--green);
+      font-size: 14px; font-weight: 700; cursor: pointer; transition: all 0.2s;
+      font-family: inherit;
+    }
+    .btn-create-bot:hover { background: rgba(0,230,118,0.2); box-shadow: 0 0 20px rgba(0,230,118,0.2); }
+  </style>
+</head>
+<body>
+
+<!-- Modal -->
+<div class="modal-overlay" id="createModal">
+  <div class="modal">
+    <h2>⚡ Create Bot</h2>
+    <div class="field">
+      <label>Bot Name *</label>
+      <input type="text" id="modalName" placeholder="MyBot" />
+    </div>
+    <div class="field">
+      <label>Server Host</label>
+      <input type="text" id="modalHost" placeholder="localhost" />
+    </div>
+    <div class="field">
+      <label>Server Port</label>
+      <input type="number" id="modalPort" placeholder="25565" />
+    </div>
+    <div class="field">
+      <label>Server Version</label>
+      <input type="text" id="modalVersion" placeholder="1.20.4 (leave blank for auto)" />
+    </div>
+    <div class="field">
+      <label>Auth Mode</label>
+      <select id="modalAuth">
+        <option value="offline">Offline (cracked)</option>
+        <option value="microsoft">Microsoft</option>
+        <option value="mojang">Mojang</option>
+      </select>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn success" onclick="submitCreateBot()">Create Bot</button>
+    </div>
+  </div>
+</div>
+
+<div class="header glass">
+  <div class="header-title">
+    <div class="icon">⚡</div>
+    <h1>MC Bot Control</h1>
+  </div>
+  <div class="status-badge online" id="serverStatus">
+    <span class="status-dot"></span>
+    <span id="statusText">Connected</span>
+  </div>
+</div>
+
+<div class="stats-row">
+  <div class="stat-card glass">
+    <div class="value" id="totalBots">0</div>
+    <div class="label">Total Bots</div>
+  </div>
+  <div class="stat-card glass">
+    <div class="value" id="onlineBots">0</div>
+    <div class="label">Online</div>
+  </div>
+  <div class="stat-card glass">
+    <div class="value" id="pausedBots">0</div>
+    <div class="label">Paused</div>
+  </div>
+</div>
+
+<div class="main-grid">
+  <div class="bot-list-panel glass">
+    <h2>🤖 Bot List</h2>
+    <button class="btn-create-bot" onclick="openModal()">+ Create New Bot</button>
+    <div id="botList"></div>
+  </div>
+
+  <div class="control-panel glass">
+    <h2>🎮 Bot Controls</h2>
+    <p style="color: var(--text-dim); font-size: 12px; margin-bottom: 10px;">Select a bot from the list first.</p>
+    <div class="btn-grid">
+      <button class="btn primary" onclick="sendCommand('move')">🚶 Move</button>
+      <button class="btn primary" onclick="sendCommand('follow')">👁 Follow</button>
+      <button class="btn warning" onclick="sendCommand('attack')">⚔ Attack</button>
+      <button class="btn danger" onclick="sendCommand('stop')">⏹ Stop</button>
+      <button class="btn warning" onclick="sendCommand('guard')">🛡 Guard</button>
+      <button class="btn primary" onclick="sendCommand('random')">🌀 Random</button>
+      <button class="btn primary" onclick="sendCommand('inventory')">📦 Inv</button>
+      <button class="btn primary" onclick="sendCommand('health')">❤ Health</button>
+      <button class="btn success" onclick="sendCommand('farm')">🌾 Farm</button>
+    </div>
+    <div class="input-group">
+      <input type="text" id="commandArgs" placeholder="Args (e.g. player name, x y z)..." />
+      <button class="btn primary" onclick="sendCommandWithArgs()">Send</button>
+    </div>
+    <div class="input-group">
+      <input type="text" id="chatMessage" placeholder="Send chat as bot..." />
+      <button class="btn success" onclick="sendChat()">Chat</button>
+    </div>
+  </div>
+</div>
+
+<div class="bot-detail-panel glass" id="botDetail">
+  <h2 id="detailTitle">Bot Details</h2>
+  <div class="detail-grid">
+    <div class="detail-item"><div class="val" id="detHealth">20</div><div class="lbl">Health</div></div>
+    <div class="detail-item"><div class="val" id="detFood">20</div><div class="lbl">Food</div></div>
+    <div class="detail-item"><div class="val" id="detPos">0,0,0</div><div class="lbl">Position</div></div>
+    <div class="detail-item"><div class="val" id="detServer">-</div><div class="lbl">Server</div></div>
+  </div>
+</div>
+
+<div class="bottom-grid">
+  <div class="console-panel glass">
+    <h2>📋 Live Console</h2>
+    <div class="console-log" id="consoleLog"></div>
+  </div>
+  <div class="terminal-panel glass">
+    <h2>💻 Terminal</h2>
+    <div style="max-height: 240px; overflow-y: auto; margin-bottom: 12px; font-family: 'JetBrains Mono', monospace; font-size: 12px;" id="terminalOutput"></div>
+    <div class="terminal-input">
+      <input type="text" id="terminalInput" placeholder="Type command..." />
+      <button class="btn primary" onclick="terminalExec()">⏎</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const socket = io();
+let selectedBotId = null;
+let bots = {};
+
+function addLog(message, type = 'system') {
+  const log = document.getElementById('consoleLog');
+  const time = new Date().toLocaleTimeString();
+  const entry = document.createElement('div');
+  entry.className = 'entry';
+  entry.innerHTML = `<span class="time">[${time}]</span><span class="${type}">${message}</span>`;
+  log.appendChild(entry);
+  log.scrollTop = log.scrollHeight;
+}
+
+function terminalLog(msg) {
+  const out = document.getElementById('terminalOutput');
+  const line = document.createElement('div');
+  line.textContent = `> ${msg}`;
+  line.style.padding = '2px 0';
+  out.appendChild(line);
+  out.scrollTop = out.scrollHeight;
+}
+
+// Modal
+function openModal() {
+  document.getElementById('createModal').classList.add('active');
+  document.getElementById('modalName').focus();
+}
+function closeModal() {
+  document.getElementById('createModal').classList.remove('active');
+}
+function submitCreateBot() {
+  const name = document.getElementById('modalName').value.trim();
+  if (!name) { addLog('Bot name is required!', 'error'); return; }
+  const host = document.getElementById('modalHost').value.trim() || undefined;
+  const port = document.getElementById('modalPort').value.trim() || undefined;
+  const version = document.getElementById('modalVersion').value.trim() || undefined;
+  const auth = document.getElementById('modalAuth').value;
+
+  socket.emit('createBot', { username: name, host, port, version, auth });
+  addLog(`Creating bot: ${name}${host ? ` @ ${host}:${port || 25565}` : ''}`, 'system');
+  closeModal();
+  document.getElementById('modalName').value = '';
+  document.getElementById('modalHost').value = '';
+  document.getElementById('modalPort').value = '';
+  document.getElementById('modalVersion').value = '';
+}
+
+function renderBotList() {
+  const container = document.getElementById('botList');
+  container.innerHTML = '';
+  const entries = Object.entries(bots);
+  if (entries.length === 0) {
+    container.innerHTML = '<div style="color: var(--text-dim); font-size: 13px; text-align: center; padding: 20px;">No bots yet. Click "+ Create New Bot".</div>';
+    return;
+  }
+  for (const [id, bot] of entries) {
+    const div = document.createElement('div');
+    div.className = `bot-item ${id === selectedBotId ? 'active' : ''}`;
+    const healthPct = Math.max(0, (bot.health || 20) / 20 * 100);
+    const healthColor = healthPct > 50 ? 'var(--green)' : healthPct > 25 ? 'var(--yellow)' : 'var(--red)';
+    const statusColor = bot.status === 'online' ? 'var(--green)' : bot.status === 'paused' ? 'var(--yellow)' : 'var(--red)';
+    const actionsHtml = bot.status === 'paused'
+      ? `<button class="btn-pause" title="Unpause" onclick="event.stopPropagation();unpauseBot('${id}')">▶</button>`
+      : `<button class="btn-pause" title="Pause" onclick="event.stopPropagation();pauseBot('${id}')">⏸</button>`;
+    div.innerHTML = `
+      <div class="info" onclick="selectBot('${id}')">
+        <div class="name" style="display:flex;align-items:center;gap:6px;">
+          <span style="width:8px;height:8px;border-radius:50%;background:${statusColor};display:inline-block;"></span>
+          ${bot.username}
+        </div>
+        <div class="meta">${bot.status} ${bot.server ? `| ${bot.server.host}:${bot.server.port}` : ''}</div>
+      </div>
+      <div class="actions">
+        ${actionsHtml}
+        <button class="btn-delete" title="Delete" onclick="event.stopPropagation();deleteBot('${id}')">✕</button>
+      </div>
+    `;
+    container.appendChild(div);
+  }
+  updateDetailPanel();
+  updateStats();
+}
+
+function selectBot(id) {
+  selectedBotId = id;
+  renderBotList();
+  const bot = bots[id];
+  if (bot) {
+    document.getElementById('botDetail').classList.add('visible');
+    document.getElementById('detailTitle').textContent = `🤖 ${bot.username}`;
+    document.getElementById('detHealth').textContent = bot.health?.toFixed(1) || '?';
+    document.getElementById('detFood').textContent = bot.food?.toFixed(1) || '?';
+    document.getElementById('detPos').textContent = bot.position ? `${bot.position.x}, ${bot.position.y}, ${bot.position.z}` : '?,?,?';
+    document.getElementById('detServer').textContent = bot.server ? `${bot.server.host}:${bot.server.port}` : '-';
+  }
+}
+
+function updateDetailPanel() {
+  const bot = bots[selectedBotId];
+  if (!bot) {
+    document.getElementById('botDetail').classList.remove('visible');
+    return;
+  }
+  document.getElementById('detailTitle').textContent = `🤖 ${bot.username}`;
+  document.getElementById('detHealth').textContent = bot.health?.toFixed(1) || '?';
+  document.getElementById('detFood').textContent = bot.food?.toFixed(1) || '?';
+  document.getElementById('detPos').textContent = bot.position ? `${bot.position.x}, ${bot.position.y}, ${bot.position.z}` : '?,?,?';
+  document.getElementById('detServer').textContent = bot.server ? `${bot.server.host}:${bot.server.port}` : '-';
+}
+
+function updateStats() {
+  const entries = Object.values(bots);
+  document.getElementById('totalBots').textContent = entries.length;
+  document.getElementById('onlineBots').textContent = entries.filter(b => b.status === 'online').length;
+  document.getElementById('pausedBots').textContent = entries.filter(b => b.status === 'paused').length;
+}
+
+function pauseBot(id) {
+  socket.emit('pauseBot', { botId: id });
+  addLog(`Pausing bot: ${bots[id]?.username}`, 'system');
+}
+function unpauseBot(id) {
+  socket.emit('unpauseBot', { botId: id });
+  addLog(`Unpausing bot: ${bots[id]?.username}`, 'system');
+}
+function deleteBot(id) {
+  if (!confirm(`Delete bot "${bots[id]?.username}"?`)) return;
+  socket.emit('removeBot', { botId: id });
+  addLog(`Deleting bot: ${bots[id]?.username}`, 'error');
+}
+
+function sendCommand(cmd) {
+  if (!selectedBotId) { addLog('Select a bot first!', 'error'); return; }
+  const bot = bots[selectedBotId];
+  if (!bot) return;
+  socket.emit('botCommand', { botId: selectedBotId, command: cmd, args: [] });
+  addLog(`Command: ${cmd} → ${bot.username}`, 'sent');
+  terminalLog(`/${cmd} on ${bot.username}`);
+}
+
+function sendCommandWithArgs() {
+  if (!selectedBotId) { addLog('Select a bot first!', 'error'); return; }
+  const bot = bots[selectedBotId];
+  if (!bot) return;
+  const argsInput = document.getElementById('commandArgs').value.trim();
+  const parts = argsInput.split(/\s+/);
+  const cmd = parts[0];
+  const args = parts.slice(1);
+  if (!cmd) { addLog('Enter a command and args', 'error'); return; }
+  socket.emit('botCommand', { botId: selectedBotId, command: cmd, args });
+  addLog(`Command: ${cmd} ${args.join(' ')} → ${bot.username}`, 'sent');
+  terminalLog(`/${cmd} ${args.join(' ')} on ${bot.username}`);
+  document.getElementById('commandArgs').value = '';
+}
+
+function sendChat() {
+  if (!selectedBotId) { addLog('Select a bot first!', 'error'); return; }
+  const bot = bots[selectedBotId];
+  if (!bot) return;
+  const msg = document.getElementById('chatMessage').value.trim();
+  if (!msg) return;
+  socket.emit('chatMessage', { botId: selectedBotId, message: msg });
+  addLog(`Chat: "${msg}" as ${bot.username}`, 'sent');
+  document.getElementById('chatMessage').value = '';
+}
+
+function terminalExec() {
+  const input = document.getElementById('terminalInput');
+  const text = input.value.trim();
+  if (!text) return;
+  terminalLog(text);
+  input.value = '';
+
+  if (text === 'help') {
+    terminalLog('Commands: /create <name>, /remove <id>, /list, /select <id>, /clear, /pause <id>, /unpause <id>');
+    return;
+  }
+  if (text === '/list') {
+    const entries = Object.values(bots);
+    terminalLog(`Bots: ${entries.length} total, ${entries.filter(b => b.status === 'online').length} online`);
+    for (const b of entries) {
+      terminalLog(`  ${b.id}: ${b.username} [${b.status}]`);
+    }
+    return;
+  }
+  if (text === '/clear') {
+    document.getElementById('terminalOutput').innerHTML = '';
+    return;
+  }
+  if (text.startsWith('/create ')) {
+    const name = text.slice(8).trim();
+    if (name) openModal();
+    return;
+  }
+  if (text.startsWith('/remove ')) {
+    const id = text.slice(8).trim();
+    if (id && bots[id]) deleteBot(id);
+    return;
+  }
+  if (text.startsWith('/pause ')) {
+    const id = text.slice(7).trim();
+    if (id && bots[id]) pauseBot(id);
+    return;
+  }
+  if (text.startsWith('/unpause ')) {
+    const id = text.slice(9).trim();
+    if (id && bots[id]) unpauseBot(id);
+    return;
+  }
+  if (text.startsWith('/select ')) {
+    const id = text.slice(8).trim();
+    if (id && bots[id]) selectBot(id);
+    else terminalLog('Bot not found');
+    return;
+  }
+  if (text.startsWith('/')) {
+    const parts = text.slice(1).split(/\s+/);
+    const cmd = parts[0];
+    const args = parts.slice(1);
+    if (selectedBotId) {
+      socket.emit('botCommand', { botId: selectedBotId, command: cmd, args });
+      addLog(`Terminal: ${cmd} → ${bots[selectedBotId]?.username}`, 'sent');
+    } else {
+      terminalLog('No bot selected. Use /select <id>');
+    }
+    return;
+  }
+  terminalLog('Unknown command. Type "help" for commands.');
+}
+
+// Socket Events
+socket.on('connect', () => {
+  document.getElementById('serverStatus').className = 'status-badge online';
+  document.getElementById('statusText').textContent = 'Connected';
+  addLog('Connected to server', 'system');
+});
+
+socket.on('disconnect', () => {
+  document.getElementById('serverStatus').className = 'status-badge offline';
+  document.getElementById('statusText').textContent = 'Disconnected';
+  addLog('Disconnected from server', 'error');
+});
+
+socket.on('initialState', (data) => {
+  for (const bot of data.bots) {
+    bots[bot.id] = bot;
+  }
+  renderBotList();
+  addLog(`Loaded ${data.bots.length} bots`, 'system');
+});
+
+socket.on('botStatus', (data) => {
+  if (bots[data.id]) {
+    bots[data.id].status = data.status;
+    renderBotList();
+  }
+  addLog(`${data.username} is now ${data.status}`, data.status === 'online' ? 'received' : 'system');
+});
+
+socket.on('botPosition', (data) => {
+  if (bots[data.id]) {
+    bots[data.id].position = data.position;
+    if (selectedBotId === data.id) updateDetailPanel();
+  }
+});
+
+socket.on('botStats', (data) => {
+  if (bots[data.id]) {
+    bots[data.id].health = data.health;
+    bots[data.id].food = data.food;
+    if (selectedBotId === data.id) updateDetailPanel();
+  }
+});
+
+socket.on('chatLog', (data) => {
+  const dir = data.type === 'sent' ? '→' : '←';
+  addLog(`${dir} ${data.username}: ${data.message}`, data.type);
+});
+
+socket.on('botCreated', (data) => {
+  bots[data.id] = {
+    id: data.id,
+    username: data.username,
+    status: 'connecting',
+    health: 20,
+    food: 20,
+    position: null,
+    server: { host: data.host || 'localhost', port: data.port || 25565 },
+  };
+  renderBotList();
+  selectBot(data.id);
+  addLog(`Bot created: ${data.username} (${data.id})`, 'received');
+});
+
+socket.on('botRemoved', (data) => {
+  delete bots[data.botId];
+  if (selectedBotId === data.botId) {
+    selectedBotId = null;
+    document.getElementById('botDetail').classList.remove('visible');
+  }
+  renderBotList();
+  addLog(`Bot removed: ${data.botId}`, 'system');
+});
+
+socket.on('botPaused', (data) => {
+  if (bots[data.botId]) {
+    bots[data.botId].status = 'paused';
+    renderBotList();
+  }
+  addLog(`Bot paused: ${data.botId}`, 'system');
+});
+
+socket.on('botUnpaused', (data) => {
+  if (bots[data.botId]) {
+    bots[data.botId].status = 'connecting';
+    renderBotList();
+  }
+  addLog(`Bot unpaused: ${data.botId}`, 'system');
+});
+
+socket.on('commandExecuted', (data) => {
+  terminalLog(`✓ ${data.command} executed on ${data.botId}`);
+});
+
+socket.on('error', (data) => {
+  addLog(`Error: ${data.message}`, 'error');
+  terminalLog(`✗ Error: ${data.message}`);
+});
+
+// Enter key handlers
+document.getElementById('modalName').addEventListener('keydown', e => { if (e.key === 'Enter') submitCreateBot(); });
+document.getElementById('commandArgs').addEventListener('keydown', e => { if (e.key === 'Enter') sendCommandWithArgs(); });
+document.getElementById('chatMessage').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
+document.getElementById('terminalInput').addEventListener('keydown', e => { if (e.key === 'Enter') terminalExec(); });
+</script>
+</body>
+</html>
